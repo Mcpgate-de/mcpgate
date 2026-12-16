@@ -1,0 +1,38 @@
+# Example connector: one read action against a public echo API.
+#
+# Replace base_url, the auth block and the action with your own API.
+# Every action needs endpoint (relative to base_url), method, mode and response.
+
+service: example
+
+meta:
+  display_name: Example
+  description: Example connector of the module template. Echoes the query back.
+  category: custom
+
+# The echo API needs no credential. For a real API, use an auth type
+# the gateway knows (the gateway refuses a file with an unknown type).
+auth:
+  type: none
+
+base_url: https://httpbin.org
+
+actions:
+  echo:
+    mode: read
+    description: >-
+      Send a message to the public echo API and return it as the API saw it.
+      Harmless: the API stores nothing.
+    endpoint: anything
+    method: GET
+    required: [message]
+    params:
+      map:
+        message: message
+      message:
+        type: string
+        description: Any text.
+    response:
+      type: object
+    hooks:
+      post: [example_keep_echo_fields]

@@ -1,0 +1,6 @@
+# Python packages of this module, pinned with hashes. The example needs none.
+#
+# Write the direct dependencies into requirements.in, then generate this file:
+#   uv pip compile requirements.in --generate-hashes --python-version 3.14 -o requirements.txt
+# The image build installs it with --require-hashes and with the gateway's own
+# package versions as constraints, so a module cannot replace a gateway package.

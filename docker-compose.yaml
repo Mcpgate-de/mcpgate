@@ -33,6 +33,8 @@ services:
     volumes:
       # Persistent data — auto-generated secrets, wizard config, extensions
       - gateway-data:/app/data
+      # YAML-only connectors, no build (see MODULES.md): remove the "#"
+      # - ./modules/custom:/app/modules/custom:ro
 
   # Redis holds authentication state (OAuth tokens, sessions, magic-link
   # JTIs, OIDC user records) next to the request cache.
