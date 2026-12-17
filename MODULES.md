@@ -77,10 +77,10 @@ Rules:
 
 A supplier can deliver a module as its own small image that holds only the
 package in `/module/`. Add it at the end of the last stage of your
-`Dockerfile`:
+`Dockerfile`, before the line `USER appuser`:
 
 ```dockerfile
-COPY --from=<registry>/<module>:<version>@sha256:<digest> --chown=appuser:appuser /module/ /app/modules/<name>/
+COPY --from=<registry>/<module>:<version>@sha256:<digest> /module/ /app/modules/<name>/
 ```
 
 The supplier builds it like this:

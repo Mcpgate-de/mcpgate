@@ -37,10 +37,14 @@ EOF
 
 FROM ${MCPGATE_IMAGE}
 COPY --from=deps /install /usr/local
-COPY --chown=appuser:appuser modules/ /app/modules/
+# The code belongs to root, as in the base image: the running gateway cannot change it.
+USER root
+COPY modules/ /app/modules/
 RUN <<'EOF'
 set -eu
+chmod -R a+rX,go-w /app/modules
 for d in /app/modules/*/; do
     if [ -f "${d}gateway_plugin.py" ]; then python -m compileall -q "$d"; fi
 done
 EOF
+USER appuser
