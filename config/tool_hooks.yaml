@@ -7,9 +7,11 @@
 # What remains here are the CROSS-CUTTING hooks that are not specific to any
 # single service and therefore have no natural home in a per-service action
 # definition: the runaway-loop guard (pre + post) and the PII pipeline
-# (argument rehydration, outbound-write scan, response scrub). They match on
-# tool-name globs (*_actions / *_write_actions) so they apply uniformly across
-# every service.
+# (argument rehydration, response scrub). They match on tool-name globs
+# (*_actions / *_write_actions) so they apply uniformly across every service.
+# The response scrub matches every tool ("*"): its exceptions are a list of
+# decisions in config/pii_sanitization.yaml, not a naming rule. A write that
+# carries personal data is not asked about: the client decides every call.
 
 version: 1
 
@@ -17,6 +19,24 @@ settings:
   slow_hook_threshold_ms: 2000
 
 pre_hooks:
+  pii_drop_retired_flags:
+    description: >-
+      Take the retired `scrub_pii` / `include_pii` flags out of the call. No
+      argument turns the PII scrub off; a client that still sends one gets
+      the scrubbed response and a notice in its `_pii` block.
+    handler: src.mcp.hooks.pii_hooks.pii_drop_retired_flags
+    order: 0  # before every other pre-hook, so none of them sees the flag
+    match:
+      tool_name: "*"
+  response_fields_take:
+    description: >-
+      Take the gateway's own `response_fields` argument out of the call before
+      dispatch, so no connector receives it and the dropped-parameter gate does
+      not refuse it. Its companion post-hook applies it.
+    handler: src.mcp.hooks.response_fields.response_fields_take
+    order: 1  # first — every later pre-hook and the connector see the call without it
+    match:
+      tool_name: "*_actions"
   loop_guard:
     description: >-
       Cross-tool runaway-loop guard. Combines an identity cache (block
@@ -35,11 +55,12 @@ pre_hooks:
       Rewrite pseudonyms in tool arguments back to real values before the
       tool executes. Enables the drill-down UX: AI sees contact-1, writes
       a follow-up query referencing contact-1, tool resolves to the real
-      customer. Only rewrites fields explicitly listed in
-      services.{service}.rehydrate_arguments.{action}.fields — never
-      free-text fields where the AI might accidentally leak to humans.
-      Fires on any *_actions tool; the per-service enabled flag in the
-      PII config decides whether it actually does anything.
+      customer. Which arguments it rewrites is rehydrate_writes /
+      rehydrate_reads in config/pii_sanitization.yaml: "all" (the default)
+      rewrites every argument, free text included; "listed" only the fields
+      under services.{service}.rehydrate_arguments.{action}.fields. It runs
+      in cleartext mode too, so a key a model holds from earlier still
+      resolves.
     handler: src.mcp.hooks.pii_hooks.pii_rehydrate_arguments
     order: 10  # early — before any other pre-hook that inspects arguments
     match:
@@ -63,28 +84,6 @@ pre_hooks:
     match:
       tool_name: "*_actions"
 
-  pii_outbound_scan:
-    description: >-
-      F1 outbound-PII guardrail. On *_write_actions tools (jira_write,
-      slack_write, google_workspace_write/Gmail, …), scan ctx.arguments
-      for the same Layer-1 entities the response-scrubber detects. On
-      hit, abort the call with a CHOICE_REQUIRED envelope so the agent
-      can surface a yes/no prompt; user's yes re-issues the same call
-      with `pii_outbound_confirm: true` and the second call passes
-      through. This closes the asymmetric half of the protection: the
-      response scrubber keeps PII from reaching the AI, and this keeps
-      the AI from writing PII downstream.
-
-      ON by default whenever the main PII feature is on. The Redis key
-      `pii:outbound_scan_enabled` is an opt-OUT and takes effect only
-      when it holds an explicit "false"; an absent or unreadable key
-      leaves the scan running. There is no admin API for it — the only
-      way to turn it off is a direct Redis write, which is not audited.
-    handler: src.mcp.hooks.pii_hooks.pii_outbound_scan
-    order: 15  # after rehydrate (10) so we scan the real strings
-    match:
-      tool_name: "*_write_actions"
-
   context_memory_write_guard:
     description: >-
       Pre-dispatch pitfall guard (the write half of the context-memory
@@ -99,9 +98,19 @@ pre_hooks:
       fire must never hold up legitimate writes. Inert unless the
       operator enabled the Context Map service.
     handler: src.mcp.hooks.context_memory_guard.context_memory_write_guard
-    order: 20  # after the PII outbound scan (15) - privacy consent first
+    order: 20
     match:
       tool_name: "*_write_actions"
+  metabase_withheld_marker_write_guard:
+    description: >-
+      Refuse a Metabase write that carries the note the credential guard put in
+      place of a literal of a stored query (metabase_credential_withhold). A
+      model that reads such a question and writes it back would store the
+      note, and the question would lose the user's value.
+    handler: src.mcp.hooks.metabase_credentials.metabase_withheld_marker_write_guard
+    order: 25  # after pii_rehydrate_arguments (10), so a reference the model holds is already resolved
+    match:
+      tool_name: "metabase*_write_actions"
 
 post_hooks:
   # windmill_rls_guidance is service-specific but lives here because
@@ -141,11 +150,77 @@ post_hooks:
       (success=false, count=0, empty result lists) so that the next
       identical call is suppressed. Successful, non-empty results clear
       the cache entry so the user can re-run the same query after state
-      changes.
+      changes. A successful call to <service>_write_actions clears the
+      caller's cached dead ends on that service, so a read-back runs.
     handler: src.mcp.hooks.loop_guard.loop_guard_post
     order: 5  # before pii_scrub so we record raw outcomes, not scrubbed ones
     match:
       tool_name: "*_actions"
+
+  response_fields_apply:
+    description: >-
+      Keep only the paths the caller named in `response_fields` (dotted,
+      relative to the answer's JSON; lists are walked item by item) and name every path
+      that matched nothing. Works for every connector, including imported
+      ones, because it reads the answer, not the connector. An answer without
+      `data` is shaped where its JSON is: the JSON text of a remote MCP tool
+      result (put back as text) or the answer's own keys. It trims what
+      reaches the model, not what the upstream sends. The argument is in no
+      tool schema; a read answer of 20 KB or more names it and the fields it
+      can select instead. A write is not hinted, since "call again" would
+      repeat the write.
+    handler: src.mcp.hooks.response_fields.response_fields_apply
+    order: 996  # after metabase_credential_withhold (950), which needs the columns a projection may drop; before response_size_tier (997)
+    match:
+      tool_name: "*_actions"
+
+  response_fields_apply_late:
+    description: >-
+      Shape an answer that stayed inline whole, after the PII scrub and the
+      credential scan. `response_fields_apply` defers such an answer to this
+      hook, so the scrub judges the whole answer (a record the shape drops and
+      the copies of its values included) and the shape only removes from what
+      the scrub left. An answer above the inline limit is shaped before the
+      size tier instead, since it would otherwise be an unscrubbed download.
+    handler: src.mcp.hooks.response_fields.response_fields_apply_late
+    order: 1001  # after pii_scrub_response (999) and secret_shape_scan (1000); only removes
+    match:
+      tool_name: "*_actions"
+
+  decode_base64_text_files:
+    description: >-
+      On the GitLab and GitHub read tools (the generated long tail included),
+      decode a payload that the answer declares as base64 (a sibling
+      `encoding: base64` beside `content`, `data` or `file_content`) when it
+      is text, and set `encoding` to `text`. The PII scrub then masks only the
+      values inside the file, not the whole field. Content that is not text
+      (not strict base64, not strict UTF-8, or a control byte other than text
+      whitespace and ESC) stays as it is. Runs before the field projection
+      (996), the size tier (997) and the scrub (999).
+    handler: src.mcp.hooks.encoded_text.decode_base64_text_files
+    order: 995  # before response_fields_apply (996), response_size_tier (997) and pii_scrub_response (999)
+    match:
+      tool_name: "*_read_actions"  # the handler narrows to encoded_text.TOOLS
+
+  response_size_tier:
+    description: >-
+      Measure the result as the compact JSON the size rule counts, keys and
+      numbers included, and decide by that size alone. Up to the inline limit
+      (64 KB by default, set on the PII page or by RESPONSE_INLINE_LIMIT_CHARS)
+      the result goes on to the
+      PII guard and scrub and reaches the context fully checked. Above it the
+      bytes of this first answer are staged as an encrypted file and the model
+      gets a download envelope of gateway metadata only; the file is the
+      user's artifact and is not scanned for personal data, but the gateway's
+      credential rule still runs on it. If the file cannot be staged, the call
+      answers with an error and nothing of the result. Calls of the gateway's
+      own code and automations keep the inline path. Runs after the field
+      projection, so a narrowed answer is measured narrowed, and before the PII
+      guard (998), so the scrub does not walk a staged result.
+    handler: src.mcp.hooks.response_size.response_size_tier
+    order: 997  # after response_fields_apply (996); before pii_guard_resolved_values (998)
+    match:
+      tool_name: "*"
 
   pii_rehydrate_upstream_answer:
     description: >-
@@ -178,10 +253,29 @@ post_hooks:
     match:
       tool_name: "metabase_*"
 
+  pii_guard_resolved_values:
+    description: >-
+      Put the pseudonym back where a value this call resolved comes back in
+      the result: a target service often echoes what it received (the posted
+      message, the created record, an error quoting the request), and the
+      response scrub only finds the classes its detector knows. Detects
+      nothing; it knows exactly which values pii_rehydrate_arguments put in.
+      Not gated by the feature flag, the per-service toggle or the cleartext
+      bypass, because it only restores what the model already held. FAILS
+      CLOSED: if it cannot finish, the result is withheld. The executor runs
+      the same guard on the text of an exception, which no post-hook sees.
+    handler: src.mcp.hooks.pii_hooks.pii_guard_resolved_values
+    order: 998  # before pii_scrub_response (999)
+    match:
+      tool_name: "*_actions"
+
   pii_scrub_response:
     description: >-
       Scrub customer PII from tool responses before they reach the AI model.
-      Fires on any *_actions tool; the per-service enabled flag in the
+      Fires on every tool, whatever its name: a tool that must not be
+      scrubbed is listed with its reason under excluded_tools in
+      config/pii_sanitization.yaml, so a new tool is scrubbed until someone
+      decides otherwise. The per-service enabled flag in the
       PII config (services.{service}.enabled, runtime-toggleable via
       /admin/api/pii-sanitization) decides whether it actually does
       anything. Every service listed in the YAML ships enabled, and a
@@ -189,9 +283,9 @@ post_hooks:
       refines its allowlist and rehydration, it does not switch it on.
       An admin turns a service OFF. See docs/concept/pii-sanitization-plan.md.
     handler: src.mcp.hooks.pii_hooks.pii_scrub_response
-    order: 999  # must be last — no other hook may re-inject PII after this
+    order: 999  # last hook that can add content; only secret_shape_scan (1000) and response_fields_apply_late (1001), which only remove, follow
     match:
-      tool_name: "*_actions"
+      tool_name: "*"
 
   secret_shape_scan:
     description: >-
@@ -216,6 +310,6 @@ post_hooks:
       follows the catalogue and is not repeated in this sentence, where it
       went stale at 64 while the catalogue held 22.
     handler: src.mcp.hooks.secret_shapes.secret_shape_scan
-    order: 1000  # after the PII scrub; nothing runs after this
+    order: 1000  # after the PII scrub; only response_fields_apply_late (1001), which only removes, follows
     match:
       tool_name: "*"

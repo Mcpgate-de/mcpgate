@@ -55,7 +55,7 @@ services:
     provider: google
     label: Google Workspace
     setup_url: https://console.cloud.google.com/apis/credentials
-    redirect_uri_template: "{BASE_URL}/auth/google/callback"
+    redirect_uri_template: "{BASE_URL}/auth/callback"
     credential_env:
       - GOOGLE_CLIENT_ID
       - GOOGLE_CLIENT_SECRET
@@ -65,10 +65,12 @@ services:
       - Google Drive API
       - Google Docs API
       - Google Sheets API
+      - Google Slides API
+      - People API
     steps:
       - Open the Google Cloud Console credentials page.
       - Create an OAuth client of type "Web application".
-      - Add the authorized redirect URI {BASE_URL}/auth/google/callback.
+      - Add the authorized redirect URI {BASE_URL}/auth/callback.
       - Enable the Google APIs you want mcpgate to access.
       - Copy the client ID and client secret into GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
     notes:
@@ -82,17 +84,15 @@ services:
     setup_url: https://api.slack.com/apps
     redirect_uri_template: "{BASE_URL}/auth/slack/callback"
     credential_env:
-      - SLACK_BOT_TOKEN
-      - SLACK_SIGNING_SECRET
       - SLACK_CLIENT_ID
       - SLACK_CLIENT_SECRET
-      - SLACK_TEAM_ID
     steps:
       - Open the Slack Apps page.
       - Create a new Slack app for your workspace.
-      - Add the required bot scopes.
-      - Add the redirect URI {BASE_URL}/auth/slack/callback if OAuth connection flow is used.
-      - Install the app and copy the bot token, signing secret, client ID, client secret, and team ID.
+      - Add the redirect URL {BASE_URL}/auth/slack/callback under OAuth & Permissions.
+      - Add the scopes that the Slack card in the setup wizard lists under User Token Scopes, not Bot Token Scopes.
+      - Install the app and copy the client ID and client secret.
+      - SLACK_TEAM_ID is optional and limits the connection to one workspace.
 
   jira:
     category: service_oauth
@@ -137,16 +137,15 @@ services:
     category: service_oauth
     provider: notion
     label: Notion
-    setup_url: https://www.notion.so/my-integrations
+    setup_url: https://www.notion.so/profile/integrations
     redirect_uri_template: "{BASE_URL}/auth/notion/callback"
     credential_env:
       - NOTION_OAUTH_CLIENT_ID
       - NOTION_OAUTH_CLIENT_SECRET
     steps:
       - Open the Notion integrations page.
-      - Create an integration.
-      - Configure the redirect URI if OAuth is used.
-      - Share the relevant pages or databases with the integration.
+      - Create an integration of type Public. An internal integration has no OAuth client.
+      - Set the redirect URI to {BASE_URL}/auth/notion/callback.
       - Copy the client ID and client secret into the environment.
 
   figma:
@@ -162,4 +161,6 @@ services:
       - Open the Figma developers apps page.
       - Create an OAuth app.
       - Add the redirect URI {BASE_URL}/auth/figma/callback.
+      - Tick the scopes that the Figma card in the setup wizard lists.
+      - Publish the app; private is enough. Figma refuses unpublished apps.
       - Copy the client ID and client secret into the environment.
