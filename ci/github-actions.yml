@@ -1,0 +1,79 @@
+# CI template for your fork on GitHub: verify the base image, test the
+# modules, build your image and push it to your own registry.
+#
+# Copy this file to .github/workflows/mcpgate-image.yml in your fork.
+# (It is not in .github/workflows/ here, so it does not run in the template.)
+#
+# The defaults push to the GitHub Container Registry of your repository with
+# GITHUB_TOKEN, so no secret is necessary. For another registry, set the
+# repository variables REGISTRY and TARGET_IMAGE and the secrets
+# REGISTRY_USER and REGISTRY_PASSWORD. A ghcr.io image name must be lowercase:
+# set TARGET_IMAGE if the owner or repository name has a capital letter.
+
+name: mcpgate image
+
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ${{ vars.REGISTRY || 'ghcr.io' }}
+  TARGET_IMAGE: ${{ vars.TARGET_IMAGE || format('ghcr.io/{0}/mcpgate', github.repository) }}
+  # cosign-linux-amd64; the sha256 is from the checksum file of the release.
+  COSIGN_VERSION: v3.1.4
+  COSIGN_SHA256: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+
+jobs:
+  verify-base-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify the release signature of the base image
+        run: |
+          set -eu
+          curl -fsSL -o cosign "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
+          echo "$COSIGN_SHA256  cosign" | sha256sum -c -
+          chmod 0755 cosign
+          BASE_IMAGE=$(sed -n 's/^ARG MCPGATE_IMAGE=//p' Dockerfile)
+          case "$BASE_IMAGE" in *@sha256:*) ;; *) echo "MCPGATE_IMAGE in the Dockerfile has no digest"; exit 1 ;; esac
+          ./cosign verify --key cosign.pub "$BASE_IMAGE" > /dev/null
+          echo "$BASE_IMAGE verifies with cosign.pub"
+
+  test-modules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install --require-hashes -r tests/requirements.txt
+      - run: python -m pytest -q tests
+
+  build-image:
+    needs: [verify-base-image, test-modules]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: docker build --pull -t "$TARGET_IMAGE:${GITHUB_SHA::12}" .
+      - name: The gateway in the new image loads every module
+        run: docker run --rm -i --entrypoint python "$TARGET_IMAGE:${GITHUB_SHA::12}" - < ci/check_image.py
+      - name: Push
+        if: github.event_name == 'push'
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER || github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          docker push "$TARGET_IMAGE:${GITHUB_SHA::12}"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            docker tag "$TARGET_IMAGE:${GITHUB_SHA::12}" "$TARGET_IMAGE:latest"
+            docker push "$TARGET_IMAGE:latest"
+          fi

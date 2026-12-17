@@ -1,0 +1,75 @@
+# CI template for your fork: verify the base image, test the modules, build
+# your image and push it to your own registry.
+#
+# Use it from your .gitlab-ci.yml:
+#
+#   include:
+#     - local: ci/gitlab-ci-template.yml
+#
+# Variables (Settings > CI/CD > Variables). The defaults push to the GitLab
+# registry of your project with the job token, so no variable is necessary.
+#   TARGET_IMAGE       image name without tag, default $CI_REGISTRY_IMAGE/mcpgate
+#   REGISTRY           registry host to log in to, default $CI_REGISTRY
+#   REGISTRY_USER      default $CI_REGISTRY_USER
+#   REGISTRY_PASSWORD  default $CI_REGISTRY_PASSWORD; for another registry,
+#                      set it as a masked and protected variable
+#
+# The runner must allow Docker-in-Docker (privileged) for the build job.
+
+stages:
+  - verify
+  - test
+  - build
+
+variables:
+  TARGET_IMAGE: $CI_REGISTRY_IMAGE/mcpgate
+  REGISTRY: $CI_REGISTRY
+  REGISTRY_USER: $CI_REGISTRY_USER
+  REGISTRY_PASSWORD: $CI_REGISTRY_PASSWORD
+  # cosign-linux-amd64; the sha256 is from the checksum file of the release.
+  COSIGN_VERSION: v3.1.4
+  COSIGN_SHA256: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+
+# The base image in the Dockerfile must carry the mcpgate release signature.
+# cosign.pub is the release key (also at https://mcpgate.de/cosign.pub).
+verify-base-image:
+  stage: verify
+  image: alpine:3.23
+  script:
+    - wget -q -O /usr/local/bin/cosign "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
+    - echo "$COSIGN_SHA256  /usr/local/bin/cosign" | sha256sum -c -
+    - chmod 0755 /usr/local/bin/cosign
+    - BASE_IMAGE=$(sed -n 's/^ARG MCPGATE_IMAGE=//p' Dockerfile)
+    - 'case "$BASE_IMAGE" in *@sha256:*) ;; *) echo "MCPGATE_IMAGE in the Dockerfile has no digest"; exit 1 ;; esac'
+    - cosign verify --key cosign.pub "$BASE_IMAGE" > /dev/null
+    - echo "$BASE_IMAGE verifies with cosign.pub"
+
+test-modules:
+  stage: test
+  image: python:3.14-slim
+  script:
+    - pip install --no-cache-dir --disable-pip-version-check --require-hashes -r tests/requirements.txt
+    - python -m pytest -q tests
+
+build-image:
+  stage: build
+  image: docker:29
+  services:
+    - docker:29-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - IMAGE="$TARGET_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker build --pull -t "$IMAGE" .
+    # The gateway in the new image loads every module of this repository.
+    - docker run --rm -i --entrypoint python "$IMAGE" - < ci/check_image.py
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker push "$IMAGE"
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        docker tag "$IMAGE" "$TARGET_IMAGE:latest"
+        docker push "$TARGET_IMAGE:latest"
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG

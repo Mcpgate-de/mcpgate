@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "description": "mcpgate releases are tagged vMAJOR.MINOR.PATCH; ignore latest and the per-architecture tags",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["mcpgate/mcpgate"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "The deps stage must stay on the Python minor version of the gateway image: digest updates only",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["python"],
+      "matchFileNames": ["Dockerfile"],
+      "allowedVersions": "/^3\\.14-slim$/"
+    },
+    {
+      "description": "Bump the gateway and the Python digest of the Dockerfile in one pull request",
+      "matchFileNames": ["Dockerfile"],
+      "matchDepNames": ["mcpgate/mcpgate", "python"],
+      "groupName": "mcpgate base image"
+    }
+  ]
+}

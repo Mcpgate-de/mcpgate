@@ -1,0 +1,14 @@
+# Opt-in: run your own image (Dockerfile) with the Python modules under modules/,
+# instead of the public image. Use it together with docker-compose.yaml:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.modules.yaml up -d --build
+#
+# Set MCPGATE_LOCAL_IMAGE to the name in your registry, for example
+# registry.example.com/acme/mcpgate:1, to push it with `docker compose push mcpgate`.
+
+services:
+  mcpgate:
+    image: ${MCPGATE_LOCAL_IMAGE:-mcpgate-local:modules}
+    build:
+      context: .
+    pull_policy: build

@@ -274,6 +274,19 @@ See [OPERATIONS.md](OPERATIONS.md) for details.
 
 Branding, access control, and hooks are configurable through the setup wizard or config files. White-label the dashboard with your company name, logo, and colors.
 
+### Your own modules
+
+Fork this repository to add your own connectors on top of the prebuilt image. The gateway is not rebuilt.
+
+- **YAML connector:** put the file in `modules/custom/` and mount the directory (see `docker-compose.yaml`). No build.
+- **Python module:** a package under `modules/<name>/`, built as one layer on the public image:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.modules.yaml up -d --build
+```
+
+`modules/example/` is a working example. `ci/` holds CI templates that verify the image signature, test the modules and push the image to your registry. See [MODULES.md](MODULES.md).
+
 ## Updates
 
 ```bash

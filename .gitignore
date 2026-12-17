@@ -9,3 +9,7 @@ redis-data/
 .astro/
 node_modules/
 AGENTS.md
+
+# Python
+__pycache__/
+.pytest_cache/
