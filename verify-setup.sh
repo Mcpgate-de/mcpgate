@@ -167,7 +167,11 @@ if [[ -f "$ENV_FILE" ]]; then
   check_required_env "COMPANY_DOMAINS" "COMPANY_DOMAINS"
   check_generated_secret "JWT_SECRET"
   check_generated_secret "ENCRYPTION_KEY"
-  check_required_env "REDIS_PASSWORD" "REDIS_PASSWORD"
+  if has_nonempty_env "REDIS_PASSWORD"; then
+    pass "REDIS_PASSWORD is set"
+  else
+    warn "REDIS_PASSWORD is not set (docker-compose.yaml uses its public default; set your own for production)"
+  fi
 else
   warn "Skipping .env checks because .env does not exist (zero-config start)"
 fi
@@ -176,7 +180,7 @@ section "Access control"
 
 if [[ -f "$ACCESS_CONTROL_FILE" ]]; then
   if grep -q '"example.com"' "$ACCESS_CONTROL_FILE"; then
-    fail "config/access_control.yaml still contains the example.com placeholder"
+    warn "config/access_control.yaml contains the example.com placeholder (this matters only if you mount the file)"
   else
     pass "config/access_control.yaml does not use the example.com placeholder"
   fi
@@ -190,10 +194,15 @@ fi
 
 section "Login configuration"
 
-if has_nonempty_env "OIDC_ISSUER_URL" || has_nonempty_env "OIDC_CLIENT_ID" || has_nonempty_env "OIDC_CLIENT_SECRET"; then
-  check_optional_group "OIDC login" "OIDC_ISSUER_URL" "OIDC_CLIENT_ID" "OIDC_CLIENT_SECRET"
+if has_nonempty_env "OIDC_PROVIDER" || has_nonempty_env "OIDC_ISSUER_URL" || has_nonempty_env "OIDC_CLIENT_ID" || has_nonempty_env "OIDC_CLIENT_SECRET"; then
+  case "$(env_value "OIDC_PROVIDER" 2>/dev/null || true)" in
+    google) check_optional_group "OIDC login (google)" "OIDC_CLIENT_ID" "OIDC_CLIENT_SECRET" ;;
+    microsoft) check_optional_group "OIDC login (microsoft)" "OIDC_TENANT_ID" "OIDC_CLIENT_ID" "OIDC_CLIENT_SECRET" ;;
+    custom) check_optional_group "OIDC login (custom)" "OIDC_ISSUER_URL" "OIDC_CLIENT_ID" "OIDC_CLIENT_SECRET" ;;
+    *) warn "OIDC_PROVIDER is not google, microsoft or custom" ;;
+  esac
 else
-  warn "No OIDC login configured yet"
+  warn "No OIDC login in .env (users sign in through the broker login, or OIDC is set up in the wizard)"
 fi
 
 section "Service configuration"
@@ -205,7 +214,7 @@ if has_nonempty_env "GOOGLE_CLIENT_ID" && has_nonempty_env "GOOGLE_CLIENT_SECRET
   pass "Google Workspace credentials are configured"
 fi
 
-if has_nonempty_env "SLACK_BOT_TOKEN"; then
+if has_nonempty_env "SLACK_CLIENT_ID" && has_nonempty_env "SLACK_CLIENT_SECRET"; then
   SERVICE_COUNT=$((SERVICE_COUNT + 1))
   pass "Slack credentials are configured"
 fi

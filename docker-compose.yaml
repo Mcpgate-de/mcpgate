@@ -13,12 +13,13 @@ services:
   mcpgate:
     image: mcpgate/mcpgate:latest
     ports:
-      - "8642:3001"
+      # This machine only. For other users, put a reverse proxy with TLS in front.
+      - "127.0.0.1:8642:3001"
     env_file:
       - path: .env
         required: false
     environment:
-      - BASE_URL=http://localhost:8642
+      - BASE_URL=${BASE_URL:-http://localhost:8642}
       - REDIS_URL=redis://:${REDIS_PASSWORD:-mcpgate-default-pw}@redis:6379/0
     depends_on:
       redis:

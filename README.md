@@ -1,6 +1,6 @@
 # mcpgate — Privacy-First Self-Hosted MCP Gateway
 
-> Connect Claude, ChatGPT, Codex, Gemini, and any MCP-compatible agent to **50+ enterprise tools** (Jira, GitLab, GitHub, Notion, Confluence, Slack, Google Workspace, Microsoft 365, HubSpot, Pipedrive, Windmill, Google Cloud Logging, Google Ads, Grafana, Sentry, Figma, Miro, …) through a single self-hosted MCP gateway. Built-in **PII pseudonymization** with on-prem rehydration, **two-layer policy hooks** (company + user, YAML, hot-reloaded), and a gateway-served **Context Map** so your agents answer with your company's wiring instead of guessing. No tool payloads are stored, BSL 1.1 license ([free in production for up to 5 users](COMMERCIAL.md)).
+> Connect Claude, ChatGPT, Codex, Gemini, and any MCP-compatible agent to **50+ enterprise tools** (Jira, GitLab, GitHub, Notion, Confluence, Slack, Google Workspace, Microsoft 365, HubSpot, Pipedrive, Windmill, Google Cloud Logging, Google Ads, Grafana, Sentry, Figma, Miro, …) through a single self-hosted MCP gateway. Built-in **PII pseudonymization** with on-prem rehydration, **two-layer policy hooks** (company + user, YAML, hot-reloaded), and a gateway-served **Context Map** so your agents answer with your company's wiring instead of guessing. Tool payloads pass through and are kept only where a feature needs them (see [Compliance & Safety](#compliance--safety)). BSL 1.1 license ([free in production for up to 5 users](COMMERCIAL.md)).
 
 [Website](https://mcpgate.de) · [Docs](https://mcpgate.de/docs/) · [Demo](https://demo.mcpgate.de) · [Pricing](https://mcpgate.de/pricing/) · [Compare](https://mcpgate.de/compare/) · [Docker Hub](https://hub.docker.com/r/mcpgate/mcpgate)
 
@@ -14,9 +14,7 @@ This repository contains the self-hosting distribution for mcpgate: Docker Compo
 
 A PM finishes a user interview and asks Claude to consolidate his notes in Notion. (Works the same with ChatGPT, Codex, or any MCP-compatible agent.) After reviewing them, he saves the key takeaways to the insights database and frames an opportunity for the next product meeting. What used to take the rest of the day is done in 15 minutes.
 
-Weeks later, the product team decides to prioritize that opportunity. The PM gives the AI the full context, adds constraints, and starts prototyping. The AI pulls the codebase, scaffolds a working prototype, and the PM iterates on the actual problem — not on tooling. A few hours later, the prototype integrates with the existing app and the design system, because the AI had the context to do it right. Changes are saved to a Git branch automatically.
-
-With all that context loaded, the AI drafts Jira tickets for the refinement. Hooks handle the boring parts — converting Markdown to Jira's ADF format, enforcing required fields, and blocking accidental overwrites. When the team meets, they walk through a working prototype, identify gaps, and make it actionable. Design, development, QA — everyone picks up where the last person left off, with full context.
+Weeks later, the product team decides to prioritize that opportunity. With the notes, the insights and the designs in context, the AI drafts Jira tickets for the refinement. Hooks handle the boring parts — converting Markdown to Jira's ADF format, enforcing required fields, and blocking accidental overwrites. Design, development, QA — everyone picks up where the last person left off, with full context.
 
 mcpgate connects your tools to your AI — Notion, Jira, GitLab, Figma, HubSpot, Pipedrive, Windmill, and many more. 50+ integrations are built in, and you can add your own through OpenAPI import. Company hooks enforce your policies, while user hooks let individuals fine-tune rules directly from their AI client — hot-reloaded in seconds. mcpgate works as an MCP gateway, but also as a gate: your rules, your data. Eliminate loops between teams, safely manage context across handoffs, and let your team focus on building.
 
@@ -29,7 +27,15 @@ docker compose up -d
 open http://localhost:8642
 ```
 
-That's it. No `.env` file needed. The setup wizard walks you through login, branding, team, and connecting services. Secrets are auto-generated on first start.
+No `.env` file is needed. The setup wizard walks you through login, branding, team, and connecting services. Secrets are auto-generated on first start.
+
+The port is open only on this machine (`127.0.0.1:8642`). For other users, put a reverse proxy with TLS in front of it and set `BASE_URL` in `.env` (see [self-hosting](https://mcpgate.de/docs/self-hosting/)).
+
+On a new instance without `ADMIN_USERS`, the first Google/Microsoft sign-in asks for a setup token, so that only the operator can become the first admin. The gateway prints it to the container log:
+
+```bash
+docker compose logs mcpgate | grep "setup token"
+```
 
 > **New here?** Clone the repo to get the pre-configured `docker-compose.yaml`:
 > ```bash
@@ -104,7 +110,7 @@ flowchart TB
 
 | Method | Use case |
 |--------|----------|
-| **Broker login** | Google/Microsoft sign-in, zero config (default) |
+| **Broker login** | Google/Microsoft sign-in without your own OAuth app (default) |
 | **OIDC SSO** | Your own identity provider (Google, Microsoft, Okta, Keycloak, Auth0). New users provisioned automatically &mdash; no separate user table to maintain. |
 | **Magic Links** | Email-based login for external collaborators |
 
@@ -112,7 +118,7 @@ SSO and service credentials are configured through the setup wizard or `.env`. S
 
 ## Services
 
-Enable a service by entering credentials in the setup wizard or `.env`. Only configured services activate. The table below is the **curated** surface — each service also exposes a long-tail of auto-generated actions discovered on demand (see "Long-tail discovery" below).
+Enable a service by entering credentials in the setup wizard or `.env`. Built-in services start hidden: an admin switches each one on under **Admin → Services**. The table below is the **curated** surface — many services also expose a long tail of auto-generated actions that the agent discovers on demand (see [Dynamic discovery](https://mcpgate.de/docs/concepts/dynamic-discovery/)).
 
 ### Productivity & Collaboration
 
@@ -132,6 +138,7 @@ Enable a service by entering credentials in the setup wizard or `.env`. Only con
 | **Jira** | Create/update issues, transitions, worklogs, sprints, comments |
 | **GitLab** | Issues, merge requests, pipelines, deployments, CI/CD variables, code search |
 | **GitHub** | Issues, pull requests, releases, code search across repositories |
+| **Bitbucket** | Repositories, branches, commits, pull requests and pipelines on Bitbucket Cloud |
 | **AWS (SES)** | SES delivery, suppression list and message insights, CloudWatch metrics, SNS topics (read-only) |
 | **Jenkins** | Builds, pipelines, job triggers, log reading |
 | **Sentry** | Error tracking, issue queries, releases, statistics |
@@ -148,16 +155,18 @@ Enable a service by entering credentials in the setup wizard or `.env`. Only con
 
 | Service | What your agent can do |
 |---------|-------------------------|
-| **Google Search Console** | Search analytics, URL inspection, sitemap management, indexing requests |
+| **Google Search Console** | Search analytics, URL inspection, sitemap list (read-only) |
 | **Sistrix** | Visibility Index, keyword rankings, SERP changes, competitor backlinks |
 | **BigQuery** | SQL queries against your data warehouse (Adjust, GA exports, business reports) |
-| **Google Ads** | Accounts, campaigns, ad groups, ad performance and reporting (read-only) |
+| **Google Ads** | Performance reporting, keyword planning, and changes to campaigns, budgets, ad groups, ads and criteria |
 | **Apple Ads** | App Store and Apple Maps ad campaigns, ad groups, keywords, creatives and reports |
+| **Awin** | Affiliate transactions, publisher and creative performance, commission validation and offers |
 | **Google Analytics** | GA4 traffic, engagement and conversion reports, realtime data |
 | **Google Tag Manager** | Containers, workspaces, tags, triggers, variables — publishing stays a human step in the GTM UI |
 | **Bing Webmaster** | Bing/Copilot search performance, query & page stats, crawl/index data |
 | **Amplitude** | Charts, active users, cohorts, experiments, session replays |
 | **Metabase** | BI dashboards, native SQL, schema exploration |
+| **Metabase MCP** | Metabase's own MCP server — questions, metrics, dashboards and collections |
 | **Power BI** | Workspaces, semantic models, DAX queries, refreshes and schedules |
 | **Power BI MCP** | Microsoft's Fabric IQ MCP server — find reports and semantic models, query them with DAX (read-only) |
 
@@ -167,6 +176,8 @@ Enable a service by entering credentials in the setup wizard or `.env`. Only con
 |---------|-------------------------|
 | **HubSpot** | Contacts, companies, deals, tickets, engagement activities — via HubSpot's MCP server |
 | **Pipedrive** | Deals, persons, organizations, activities, pipelines, leads, notes |
+| **Zoho MCP** | Zoho CRM, Desk, Books, Projects and more through your own Zoho MCP server |
+| **Shopware MCP** | Products, orders and customers of your Shopware 6 shops, limited by the ACL role of the integration |
 
 ### Design & Creative
 
@@ -184,6 +195,11 @@ Enable a service by entering credentials in the setup wizard or `.env`. Only con
 |---------|-------------------------|
 | **WordPress** | Posts, pages, Yoast SEO metadata (multi-instance) |
 | **Transifex** | Translation projects, strings, languages, reviews |
+| **Transifex MCP** | Transifex's own MCP server — projects, file uploads, tasks, screenshots, language statistics |
+| **Storyblok MCP** | Components, schemas, stories and assets through Storyblok's MCP server |
+| **Pimcore MCP** | Products, assets and data objects through your Pimcore MCP server |
+| **S3 Archive** | Document revisions in an S3 bucket with Object Lock |
+| **S3 Storage** | List, read and add files in each person's own S3 bucket |
 | **Home Assistant** | Office sensors, heating control |
 | **Joan** | Desk & meeting room booking |
 | **Apple Business** | Organisation devices, Managed Apple Accounts, Blueprints, device management services |
@@ -193,23 +209,23 @@ Enable a service by entering credentials in the setup wizard or `.env`. Only con
 | Service | What your agent can do |
 |---------|-------------------------|
 | **AppStore Connect** | App reviews, ratings, versions, builds, TestFlight testers |
-| **Google Play** | Android app reviews, ratings, release track management |
+| **Google Play** | Android app reviews and replies, ratings, release tracks (read) |
 | **Google Play Vitals** | Android crash rate, ANR rate, errors and performance metrics (daily) |
 | **Google Play Reports** | Play Console download reports — installs, store performance, acquisitions (CSV) |
 | **AppFollow** | Store rankings, keyword research, reviews and ratings across iOS and Android |
 
-Plus self-management tools (gateway config, issue reporting) and OpenAPI import for anything else. See [`docs/services/`](https://mcpgate.de/docs/services/) for example questions a customer can ask their agent per service.
+Plus self-management tools (gateway config, issue reporting) and OpenAPI import for anything else. See [`docs/services/`](https://mcpgate.de/docs/services/) for the current list.
 
 ## Context Map
 
 CI/CD for what your AI knows about your company. A curated Markdown corpus — which systems and repos exist, who owns what, how things connect — served from the gateway to every connected AI client. The gateway syncs and serves it; AI runs on the consumers, not on the map itself.
 
 - **Anchor** — point the gateway at a git repo (audited, diffable, revertable) or paste content inline (zero git). A configurable poll keeps it fresh; an optional webhook with a per-tenant secret triggers immediate reindex. A content-push REST endpoint lets other systems POST entries directly.
-- **`map_read`** — a new MCP tool every connected AI client gets. BM25 search over the page index; fetch a single page by id. A one-line session-hint nudges the model to consult the map for *where does X live / who owns it / how does it connect* questions instead of guessing.
+- **`company_context_read`** — the MCP tool that serves the map. It appears after an admin switches the Context Map service on, for roles that may use it. BM25 search over the page index; fetch a single page by id. A one-line session-hint nudges the model to consult the map for *where does X live / who owns it / how does it connect* questions instead of guessing.
 - **Freshness rides every tool response** — a tiny version-key compare on each tool call; on change, the tag-scoped delta attaches to the tool's response once per session per change. Covers passthrough tools too (Jira, Slack, Notion, GitLab, …), so a working session notices a mid-session map change on its very next call — no client interrupt, no re-send.
-- **Gap feed** — `map_read` queries that come back empty are logged to a bounded, de-duplicated, PII-scrubbed feed with frequency aggregation. The raw material for proposing new pages; nothing is written automatically.
-- **`map_write`** — AI agents can correct stale pages directly. Every write (inline edit, content-push REST, `map_write`) passes the same gate: leak-scan + size/format validation + attribution. In repo mode the gateway commits and pushes through its own identity; the served copy reindexes immediately.
-- **Operator-only by default** — the `map_read` / `map_write` tools and the freshness beacon are hidden from `external` / `viewer` roles. The admin viewer is XSS-hardened; git credential is tokenless at rest; only allowlisted git hosts accepted; symlink escapes refused and logged.
+- **Gap feed** — `company_context_read` queries that come back empty are logged to a bounded, de-duplicated, PII-scrubbed feed with frequency aggregation. The raw material for proposing new pages; nothing is written automatically.
+- **`company_context_write`** — AI agents can correct stale pages directly. Every write (inline edit, content-push REST, `company_context_write`) passes the same gate: leak-scan + size/format validation + attribution. In repo mode the gateway commits and pushes through its own identity; the served copy reindexes immediately.
+- **Operator-only by default** — the `company_context_read` / `company_context_write` tools and the freshness beacon are hidden from `external` / `viewer` roles. The admin viewer is XSS-hardened; the gateway adds its own git token only for your configured GitLab host and for GitHub, and refuses a write that would leave the repo checkout.
 
 The whole point: shared organisational knowledge that personal AI memory can't solve, in plain text you own, kept fresh because the gateway notices when it gets used and what it misses.
 
@@ -219,25 +235,25 @@ See [`docs/admin/context-map/`](https://mcpgate.de/docs/admin/context-map/) for 
 
 Built-in safeguards that don't need configuration:
 
-- **PII Sanitization with Pseudonym Rehydration** — sensitive data (emails, names, phone numbers) is replaced with stable pseudonyms before it reaches the LLM, then rehydrated when the agent calls a tool. Mapping stays on-prem, encrypted at rest, and expires after 24h. Preserves write-flows that simple redaction would break.
-- **Write-Safety Defaults** — destructive actions (delete, archive, dashboard PUTs) require explicit `confirmed=true` or `force=true`. Response size caps prevent accidental mass operations.
-- **No tool payloads stored** — mcpgate passes tool calls through and does not store their content. It keeps two things on your own infrastructure: an audit log of gateway events (SQLite in `/app/data`, user and IP identifiers hashed, 90-day retention) and the encrypted pseudonym mapping for PII rehydration (24-hour TTL in Redis).
-- **Highly available** — runs as multiple replicas behind your load balancer. Config changes propagate to all replicas in seconds.
+- **PII Sanitization with Pseudonym Rehydration** — detected emails, phone numbers, IBANs, card numbers and IP addresses in tool results are replaced with stable pseudonyms, then rehydrated when the agent calls a tool. On by default; an admin can set a service to cleartext. Person names in running text need the optional NER container and the option "Baseline + name detection"; without it, the gateway finds only names that have a label or are on your term list. A result above the inline limit (64 KB by default) goes to the user as a download and is not scanned for personal data. The mapping stays on your infrastructure, encrypted at rest, and expires 24 hours after its last update. Preserves write-flows that simple redaction would break.
+- **Write-Safety Defaults** — actions with a large reach (deleting a container such as a project or folder, bulk deletes, raw API writes, money, devices, security controls) are refused until the call is confirmed, by default with `confirmed=true`. Deleting a single item is not stopped by this gate; the AI client decides. Large results become a download instead of filling the context.
+- **Payloads pass through** — mcpgate keeps the content of a tool call only where a feature needs it, for a limited time or until someone deletes it. Examples: files in transfer and large results (minutes, up to 1 hour for an upload), document reviews (24 hours), and reports or notes that a user files on purpose. It also keeps encrypted OAuth tokens, the encrypted pseudonym mapping (24 hours, Redis) and an audit log of gateway events (SQLite in `/app/data`, user and IP identifiers hashed, 90-day retention). All of it stays on your own infrastructure, except bug reports that you choose to send to mcpgate.
+- **Multiple replicas** — can run as several replicas behind your load balancer, if all of them use the same Redis and the same `/app/data` volume. Config changes from the admin pages then reach the other replicas without a restart.
 
 ## How mcpgate compares
 
 The MCP-gateway space is crowded. The [`e2b-dev/awesome-mcp-gateways`](https://github.com/e2b-dev/awesome-mcp-gateways) catalog (April 2026) lists **21 open-source** and **23 commercial** entries, and that list isn't exhaustive — it doesn't include all the AI-runtime projects that ship gateway functionality. Most projects overlap on the routing surface; the meaningful differences are in license, deployment story, and what they do beyond routing.
 
-A quick read against three named neighbors (figures verified 2026-05-17 via GitHub API):
+A quick read against three named neighbors (stars and forks: GitHub API, 2026-12-17; feature rows: [our comparison](https://mcpgate.de/compare/), checked against the vendors' docs on 2026-11-15):
 
 | | mcpgate | [Obot](https://github.com/obot-platform/obot) | [Docker MCP Gateway](https://github.com/docker/mcp-gateway) | [IBM ContextForge](https://github.com/IBM/mcp-context-forge) |
 |---|---|---|---|---|
 | License | BSL 1.1 (free in production ≤5 users; Apache 2.0 four years after each release) | MIT | MIT | Apache-2.0 |
-| Stage of life (stars / forks, 2026-05-17) | public since March 2026 | 777 / 164 | 1,392 / 244 | 3,719 / 661 |
+| Stage of life (stars / forks, 2026-12-17) | public since March 2026 | 1,285 / 272 | 1,672 / 312 | 5,022 / 1,052 |
 | Self-hosted | ✅ | ✅ | ✅ (Docker CLI plugin) | ✅ |
-| **PII pseudonymization with rehydration** | ✅ built-in | ❌ (not shipped — could be added on the OSS code) | ❌ (out of scope) | ❌ (not in README) |
+| **PII pseudonymization with rehydration** | ✅ built-in | ❌ (redaction only, one way) | ❌ (a found secret blocks the call) | ❌ (plugin redacts, hashes or tokenizes; no restore documented) |
 | **User-level policy hooks** | ✅ YAML, hot-reloaded | ❌ (operator RBAC) | ❌ (profile allowlists) | RBAC via JWT scopes (operator) |
-| Built-in service integrations | 50+ (hand-written native YAML + official-MCP proxies) | curated set | composes from Docker MCP catalog (~200) | federated MCP / A2A / REST / gRPC |
+| Built-in service integrations | 50+ (hand-written native YAML + official-MCP proxies) | curated set | composes from Docker MCP catalog (300+) | federated MCP / A2A / REST / gRPC |
 | OAuth / DCR / PKCE / static-bearer / no-auth | unified | OAuth 2.1 | depends per server in catalog | unified, JWT-scoped |
 | Kubernetes-native | possible, no official Helm chart | ✅ Helm chart | Docker-only (CE / Desktop) | ✅ + Helm + AWS / Azure / GCP / IBM Cloud / OpenShift |
 
@@ -246,7 +262,9 @@ The ❌ cells above are about what each project *ships out of the box*, not an a
 Detailed honest comparisons live on the website:
 - [mcpgate vs Obot](https://mcpgate.de/compare/mcpgate-vs-obot/)
 - [mcpgate vs Docker MCP Gateway](https://mcpgate.de/compare/mcpgate-vs-docker-mcp-gateway/)
-- [All comparisons](https://mcpgate.de/compare/) (IBM ContextForge, MintMCP, Lunar.dev MCPX coming next)
+- [mcpgate vs IBM ContextForge](https://mcpgate.de/compare/mcpgate-vs-ibm-context-forge/)
+- [mcpgate vs Mintive (was MintMCP)](https://mcpgate.de/compare/mcpgate-vs-mintmcp/)
+- [All comparisons](https://mcpgate.de/compare/)
 
 Where another project is the better fit for your team, we say so.
 
@@ -260,12 +278,13 @@ Cross-cutting hooks (loop guard, PII pipeline, secret scan) live in `config/tool
 
 Hooks handle deterministic guarantees — format conversion, write-safety, audit, PII handling. For preference- and workflow-shaped instructions (team templates, individual style), the MCP standard's emerging **Skills** mechanism ([SKILL.md format](https://agentskills.io)) is the right place. Hooks enforce; skills personalize.
 
-> Heads-up: the MCP **Interceptors Working Group** ([SEP-1763](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1763), charter 2026-04-21) is standardizing exactly what mcpgate calls hooks today. The three Interceptor types — validation, mutation, observability — map 1:1 to our Policy / Enrichment / Post-Hooks. Once the SEP stabilizes we'll expose `interceptor/list` and friends as a thin adapter on top of the existing hook system.
+> The MCP community works on a similar idea under the name **interceptors**. The first proposal ([SEP-1763](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1763)) is closed; an [experimental extension](https://github.com/modelcontextprotocol/experimental-ext-interceptors) follows SEP-2624. mcpgate hooks do not implement that protocol today.
 
 Hot-reload without restart:
 
 ```bash
-curl -X POST http://localhost:8642/admin/reload
+curl -X POST http://localhost:8642/admin/reload \
+  -H "Cookie: mcpgate_session=YOUR_ADMIN_SESSION"
 ```
 
 See [OPERATIONS.md](OPERATIONS.md) for details.

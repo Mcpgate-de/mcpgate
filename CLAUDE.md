@@ -49,9 +49,9 @@ Follow this order unless the user explicitly wants something else:
 
 1. `docker compose up -d` (zero-config start).
 2. Open `http://localhost:8642` — setup wizard starts automatically.
-3. Login via broker (Google/Microsoft) or configure own OIDC.
+3. Login via broker (Google/Microsoft) or configure own OIDC. Without `ADMIN_USERS`, the first broker login asks for a setup token; it is in the container log (`docker compose logs mcpgate | grep "setup token"`).
 4. Wizard: branding, team, services.
-5. Connect the first service the user cares about most.
+5. Connect the first service the user cares about most. Built-in services start hidden: an admin switches the service on under Admin → Services.
 6. Verify health and detect obvious config errors.
 7. Only then add more services.
 
