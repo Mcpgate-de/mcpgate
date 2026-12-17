@@ -76,8 +76,8 @@ Rules:
 ## A module that somebody else delivers
 
 A supplier can deliver a module as its own small image that holds only the
-package in `/module/`. Add it in your `Dockerfile` after the line
-`FROM ${MCPGATE_IMAGE}`:
+package in `/module/`. Add it at the end of the last stage of your
+`Dockerfile`:
 
 ```dockerfile
 COPY --from=<registry>/<module>:<version>@sha256:<digest> --chown=appuser:appuser /module/ /app/modules/<name>/
