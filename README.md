@@ -14,9 +14,7 @@ This repository contains the self-hosting distribution for mcpgate: Docker Compo
 
 A PM finishes a user interview and asks Claude to consolidate his notes in Notion. (Works the same with ChatGPT, Codex, or any MCP-compatible agent.) After reviewing them, he saves the key takeaways to the insights database and frames an opportunity for the next product meeting. What used to take the rest of the day is done in 15 minutes.
 
-Weeks later, the product team decides to prioritize that opportunity. The PM gives the AI the full context, adds constraints, and starts prototyping. The AI pulls the codebase, scaffolds a working prototype, and the PM iterates on the actual problem — not on tooling. A few hours later, the prototype integrates with the existing app and the design system, because the AI had the context to do it right. Changes are saved to a Git branch automatically.
-
-With all that context loaded, the AI drafts Jira tickets for the refinement. Hooks handle the boring parts — converting Markdown to Jira's ADF format, enforcing required fields, and blocking accidental overwrites. When the team meets, they walk through a working prototype, identify gaps, and make it actionable. Design, development, QA — everyone picks up where the last person left off, with full context.
+Weeks later, the product team decides to prioritize that opportunity. With the notes, the insights and the designs in context, the AI drafts Jira tickets for the refinement. Hooks handle the boring parts — converting Markdown to Jira's ADF format, enforcing required fields, and blocking accidental overwrites. Design, development, QA — everyone picks up where the last person left off, with full context.
 
 mcpgate connects your tools to your AI — Notion, Jira, GitLab, Figma, HubSpot, Pipedrive, Windmill, and many more. 50+ integrations are built in, and you can add your own through OpenAPI import. Company hooks enforce your policies, while user hooks let individuals fine-tune rules directly from their AI client — hot-reloaded in seconds. mcpgate works as an MCP gateway, but also as a gate: your rules, your data. Eliminate loops between teams, safely manage context across handoffs, and let your team focus on building.
 
@@ -30,6 +28,8 @@ open http://localhost:8642
 ```
 
 No `.env` file is needed. The setup wizard walks you through login, branding, team, and connecting services. Secrets are auto-generated on first start.
+
+The port is open only on this machine (`127.0.0.1:8642`). For other users, put a reverse proxy with TLS in front of it and set `BASE_URL` in `.env` (see [self-hosting](https://mcpgate.de/docs/self-hosting/)).
 
 On a new instance without `ADMIN_USERS`, the first Google/Microsoft sign-in asks for a setup token, so that only the operator can become the first admin. The gateway prints it to the container log:
 
@@ -235,7 +235,7 @@ See [`docs/admin/context-map/`](https://mcpgate.de/docs/admin/context-map/) for 
 
 Built-in safeguards that don't need configuration:
 
-- **PII Sanitization with Pseudonym Rehydration** — detected emails, phone numbers, IBANs, card numbers and IP addresses in tool results are replaced with stable pseudonyms, then rehydrated when the agent calls a tool. On by default; an admin can set a service to cleartext. Person names in tool results need the optional NER container and name detection set to "apply". A result above the inline limit (64 KB by default) goes to the user as a download and is not scanned for personal data. The mapping stays on your infrastructure, encrypted at rest, and expires 24 hours after its last update. Preserves write-flows that simple redaction would break.
+- **PII Sanitization with Pseudonym Rehydration** — detected emails, phone numbers, IBANs, card numbers and IP addresses in tool results are replaced with stable pseudonyms, then rehydrated when the agent calls a tool. On by default; an admin can set a service to cleartext. Person names in running text need the optional NER container and the option "Baseline + name detection"; without it, the gateway finds only names that have a label or are on your term list. A result above the inline limit (64 KB by default) goes to the user as a download and is not scanned for personal data. The mapping stays on your infrastructure, encrypted at rest, and expires 24 hours after its last update. Preserves write-flows that simple redaction would break.
 - **Write-Safety Defaults** — actions with a large reach (deleting a container such as a project or folder, bulk deletes, raw API writes, money, devices, security controls) are refused until the call is confirmed, by default with `confirmed=true`. Deleting a single item is not stopped by this gate; the AI client decides. Large results become a download instead of filling the context.
 - **Payloads pass through** — mcpgate keeps the content of a tool call only where a feature needs it, for a limited time or until someone deletes it. Examples: files in transfer and large results (minutes, up to 1 hour for an upload), document reviews (24 hours), and reports or notes that a user files on purpose. It also keeps encrypted OAuth tokens, the encrypted pseudonym mapping (24 hours, Redis) and an audit log of gateway events (SQLite in `/app/data`, user and IP identifiers hashed, 90-day retention). All of it stays on your own infrastructure, except bug reports that you choose to send to mcpgate.
 - **Multiple replicas** — can run as several replicas behind your load balancer, if all of them use the same Redis and the same `/app/data` volume. Config changes from the admin pages then reach the other replicas without a restart.

@@ -13,7 +13,8 @@ services:
   mcpgate:
     image: mcpgate/mcpgate:latest
     ports:
-      - "8642:3001"
+      # This machine only. For other users, put a reverse proxy with TLS in front.
+      - "127.0.0.1:8642:3001"
     env_file:
       - path: .env
         required: false
