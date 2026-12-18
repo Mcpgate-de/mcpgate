@@ -90,6 +90,20 @@ FROM scratch
 COPY <name>/ /module/
 ```
 
+If the module image is private (for example a module that your license
+includes), the GitLab CI template can pull it only when an `ARG` line names
+it with its digest. Use this form instead of the `COPY --from=<image>` line:
+
+```dockerfile
+# before the first FROM
+ARG MODULE_<NAME>_IMAGE=<registry>/<module>:<version>@sha256:<digest>
+FROM ${MODULE_<NAME>_IMAGE} AS module_<name>
+# at the end of the last stage, before USER appuser
+COPY --from=module_<name> /module/ /app/modules/<name>/
+```
+
+See [Edge channel and licensed modules](#edge-channel-and-licensed-modules).
+
 A module runs with all rights of the gateway. Use only modules from a supplier
 you trust, and check the signature if the supplier signs the image. If the
 module needs Python packages, the supplier must tell you; add them to a
@@ -150,15 +164,47 @@ It prints each service with its number of actions and ends with
 | `ci/gitlab-ci-template.yml` | GitLab: `include: [{local: ci/gitlab-ci-template.yml}]` in your `.gitlab-ci.yml` |
 | `ci/github-actions.yml` | GitHub: copy it to `.github/workflows/` |
 
-Both run three steps:
+Both run these steps:
 
 1. Verify the signature of the base image with `cosign.pub` (cosign 3.1.4).
 2. Run the tests.
 3. Build the image, run the image check, and push the image to your registry.
 
+For private base images, the GitLab template first gets read-only logins
+(see [Edge channel and licensed modules](#edge-channel-and-licensed-modules)).
+
 The defaults push to the registry of your project with the CI job token.
 For another registry, set the variables that the file names. Keep a password
 in a masked CI variable or a secret, never in the file.
+
+### Edge channel and licensed modules
+
+The images of the `edge` channel and the modules that a license includes are
+private. Only the GitLab template (`ci/gitlab-ci-template.yml`) can pull them.
+`ci/github-actions.yml` works with public images only.
+
+1. In your gateway, open Admin > Subscription > Updates and access and click
+   "Set up CI access". The gateway writes the masked and protected variable
+   `MCPGATE_CI_KEY` into your GitLab project. Do not set or copy it by hand.
+2. Set `MCPGATE_CHANNEL` to `edge`, or set `MCPGATE_MODULES` to the module
+   names (separated by spaces), or both.
+3. Point `ARG MCPGATE_IMAGE` (and each module `ARG`) at the image and digest
+   that you get from mcpgate.
+
+On each run, `ci/mcpgate_access.sh` exchanges the key for read-only logins
+that are valid for one day at most. It keeps no login after the job.
+Limits:
+
+- The key is a protected variable. A pipeline on an unprotected branch has no
+  key: `verify-base-image` skips the private base and `build-image` stops.
+- `verify-base-image` checks the signature of `MCPGATE_IMAGE` only, not the
+  signature of a module image.
+- If the license service is not reachable, the job stops with a message.
+  Your running gateway is not affected.
+- The button writes only to a project on the GitLab instance that your
+  gateway is connected to.
+- With `MCPGATE_CHANNEL=stable` and no modules, nothing changes and the
+  template calls no service.
 
 ### Verify the signature yourself
 
@@ -176,6 +222,8 @@ cosign verify --key cosign.pub "$(sed -n 's/^ARG MCPGATE_IMAGE=//p' Dockerfile)"
   changes the tag and the digest of `MCPGATE_IMAGE`, and the digest of the
   Python base. CI then verifies the signature, tests and builds. Merge it.
   Without Renovate, change the `ARG MCPGATE_IMAGE` line yourself.
+  Renovate cannot read the private images of the `edge` channel and of
+  licensed modules. Change those `ARG` lines yourself.
 - **This template:** merge the upstream repository into your fork.
 
   ```bash
