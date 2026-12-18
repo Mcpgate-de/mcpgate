@@ -14,6 +14,13 @@
 #   REGISTRY_PASSWORD  default $CI_REGISTRY_PASSWORD; for another registry,
 #                      set it as a masked and protected variable
 #
+# Private base images (a license with the edge channel or modules):
+#   MCPGATE_CHANNEL    stable (default, public, no login) or edge
+#   MCPGATE_MODULES    module names, separated by spaces (default none)
+#   MCPGATE_CI_KEY     set by your gateway: Admin > Subscription > Updates and
+#                      access > Set up CI access. Never set it by hand.
+# With these, the jobs get short-lived read logins (ci/mcpgate_access.sh).
+#
 # The runner must allow Docker-in-Docker (privileged) for the build job.
 
 stages:
@@ -29,10 +36,19 @@ variables:
   # cosign-linux-amd64; the sha256 is from the checksum file of the release.
   COSIGN_VERSION: v3.1.4
   COSIGN_SHA256: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+  MCPGATE_CHANNEL: stable
+  MCPGATE_MODULES: ""
+
+# Read logins for private base images; nothing happens for stable without modules.
+.mcpgate-access:
+  before_script:
+    - . ci/mcpgate_access.sh
+    - mcpgate_access_login
 
 # The base image in the Dockerfile must carry the mcpgate release signature.
 # cosign.pub is the release key (also at https://mcpgate.de/cosign.pub).
 verify-base-image:
+  extends: .mcpgate-access
   stage: verify
   image: alpine:3.23
   script:
@@ -41,8 +57,11 @@ verify-base-image:
     - chmod 0755 /usr/local/bin/cosign
     - BASE_IMAGE=$(sed -n 's/^ARG MCPGATE_IMAGE=//p' Dockerfile)
     - 'case "$BASE_IMAGE" in *@sha256:*) ;; *) echo "MCPGATE_IMAGE in the Dockerfile has no digest"; exit 1 ;; esac'
+    - DOCKER_CONFIG="$(mcpgate_access_config "$BASE_IMAGE")"
+    - export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
     - cosign verify --key cosign.pub "$BASE_IMAGE" > /dev/null
     - echo "$BASE_IMAGE verifies with cosign.pub"
+    - mcpgate_access_logout
 
 test-modules:
   stage: test
@@ -52,6 +71,7 @@ test-modules:
     - python -m pytest -q tests
 
 build-image:
+  extends: .mcpgate-access
   stage: build
   image: docker:29
   services:
@@ -60,7 +80,12 @@ build-image:
     DOCKER_TLS_CERTDIR: "/certs"
   script:
     - IMAGE="$TARGET_IMAGE:$CI_COMMIT_SHORT_SHA"
-    - docker build --pull -t "$IMAGE" .
+    # Private bases are pulled with their own login first; the build then
+    # uses them as they are (they are pinned by digest).
+    - mcpgate_access_pull_bases
+    - PULL="--pull"; [ -n "$MCPGATE_ACCESS_DIR" ] && PULL=""
+    - mcpgate_access_logout
+    - docker build $PULL -t "$IMAGE" .
     # The gateway in the new image loads every module of this repository.
     - docker run --rm -i --entrypoint python "$IMAGE" - < ci/check_image.py
     - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
