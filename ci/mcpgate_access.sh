@@ -22,9 +22,11 @@ MCPGATE_ACCESS_URL="${MCPGATE_ACCESS_URL:-https://api.mcpgate.de}"
 MCPGATE_CHANNEL="${MCPGATE_CHANNEL:-stable}"
 MCPGATE_MODULES="${MCPGATE_MODULES:-}"
 MCPGATE_ACCESS_DIR=""
+# 1 when the job needs a private base but has no CI key. The key is a
+# protected variable, so a pipeline on an unprotected branch has none.
+MCPGATE_ACCESS_SKIPPED=""
 
 mcpgate_access_needed() {
-  [ -n "${MCPGATE_CI_KEY:-}" ] || return 1
   [ "$MCPGATE_CHANNEL" != "stable" ] && return 0
   [ -n "$MCPGATE_MODULES" ] && return 0
   return 1
@@ -32,21 +34,33 @@ mcpgate_access_needed() {
 
 mcpgate_access_login() {
   if ! mcpgate_access_needed; then
-    echo "mcpgate access: not needed (channel $MCPGATE_CHANNEL, no modules or no CI key)"
+    echo "mcpgate access: not needed (channel stable, no modules)"
     return 0
   fi
+  if [ -z "${MCPGATE_CI_KEY:-}" ]; then
+    MCPGATE_ACCESS_SKIPPED=1
+    echo "mcpgate access: no MCPGATE_CI_KEY in this pipeline (it is only on protected branches and tags)"
+    return 0
+  fi
+  case "$MCPGATE_ACCESS_URL" in
+    https://*) ;;
+    *) echo "mcpgate access: MCPGATE_ACCESS_URL must start with https://"; return 1 ;;
+  esac
   command -v curl > /dev/null && command -v jq > /dev/null || apk add --no-cache -q curl jq > /dev/null
-  targets=""
-  [ "$MCPGATE_CHANNEL" != "stable" ] && targets="\"channel:$MCPGATE_CHANNEL\""
-  for m in $MCPGATE_MODULES; do
-    targets="${targets:+$targets,}\"module:$m\""
-  done
   MCPGATE_ACCESS_DIR=$(mktemp -d)
   chmod 0700 "$MCPGATE_ACCESS_DIR"
   answer="$MCPGATE_ACCESS_DIR/answer.json"
+  # The key goes to curl in a file, not on its command line.
+  printf 'X-CI-Key: %s\n' "$MCPGATE_CI_KEY" > "$MCPGATE_ACCESS_DIR/header"
+  set -f
+  # shellcheck disable=SC2086
+  body=$(jq -cn --arg c "$MCPGATE_CHANNEL" --args '{targets: ((if $c == "stable" then [] else ["channel:" + $c] end) + ($ARGS.positional | map("module:" + .)))}' $MCPGATE_MODULES)
+  set +f
   code=$(curl -sS -o "$answer" -w '%{http_code}' -X POST "$MCPGATE_ACCESS_URL/access/token" \
-    -H "Content-Type: application/json" -H "X-CI-Key: $MCPGATE_CI_KEY" \
-    --data "{\"targets\":[$targets]}") || code=000
+    -H "Content-Type: application/json" -H "@$MCPGATE_ACCESS_DIR/header" \
+    --data "$body") || code=000
+  rm -f "$MCPGATE_ACCESS_DIR/header"
+  [ "$code" = "200" ] || { rm -f "$answer"; mcpgate_access_logout; }
   case "$code" in
     200) ;;
     401) echo "mcpgate access: the CI key was refused. Set up CI access again in your gateway."; return 1 ;;
@@ -85,7 +99,7 @@ mcpgate_access_login() {
 mcpgate_access_config() {
   [ -n "$MCPGATE_ACCESS_DIR" ] || return 0
   img="${1%%@*}"
-  img="${img%:*}"
+  case "${img##*/}" in *:*) img="${img%:*}" ;; esac
   for dir in "$MCPGATE_ACCESS_DIR"/*/; do
     [ -f "$dir/image" ] || continue
     prefix=$(cat "$dir/image")
@@ -99,7 +113,7 @@ mcpgate_access_config() {
 # that a login covers, with that login only.
 mcpgate_access_pull_bases() {
   [ -n "$MCPGATE_ACCESS_DIR" ] || return 0
-  for img in $(sed -n 's/^ARG [A-Z_]*=\([a-z0-9.-]*\/.*@sha256:[0-9a-f]*\)$/\1/p' Dockerfile); do
+  for img in $(tr -d '\r' < Dockerfile | sed -n 's/^ARG [A-Za-z0-9_]*="\{0,1\}\([a-z0-9.:-]*\/[^"]*@sha256:[0-9a-f]*\)"\{0,1\}$/\1/p'); do
     cfg=$(mcpgate_access_config "$img")
     [ -n "$cfg" ] || continue
     DOCKER_CONFIG="$cfg" docker pull -q "$img" > /dev/null

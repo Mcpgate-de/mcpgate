@@ -57,6 +57,11 @@ verify-base-image:
     - chmod 0755 /usr/local/bin/cosign
     - BASE_IMAGE=$(sed -n 's/^ARG MCPGATE_IMAGE=//p' Dockerfile)
     - 'case "$BASE_IMAGE" in *@sha256:*) ;; *) echo "MCPGATE_IMAGE in the Dockerfile has no digest"; exit 1 ;; esac'
+    - |
+      if [ -n "$MCPGATE_ACCESS_SKIPPED" ] && [ "$MCPGATE_CHANNEL" != "stable" ]; then
+        echo "The private base is verified in the pipelines of protected branches and tags."
+        exit 0
+      fi
     - DOCKER_CONFIG="$(mcpgate_access_config "$BASE_IMAGE")"
     - export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
     - cosign verify --key cosign.pub "$BASE_IMAGE" > /dev/null
@@ -82,6 +87,7 @@ build-image:
     - IMAGE="$TARGET_IMAGE:$CI_COMMIT_SHORT_SHA"
     # Private bases are pulled with their own login first; the build then
     # uses them as they are (they are pinned by digest).
+    - '[ -z "$MCPGATE_ACCESS_SKIPPED" ] || { echo "build-image needs MCPGATE_CI_KEY: set up CI access in your gateway"; exit 1; }'
     - mcpgate_access_pull_bases
     - PULL="--pull"; [ -n "$MCPGATE_ACCESS_DIR" ] && PULL=""
     - mcpgate_access_logout
