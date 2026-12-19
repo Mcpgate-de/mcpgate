@@ -49,7 +49,7 @@ Follow this order unless the user explicitly wants something else:
 
 1. `docker compose up -d` (zero-config start).
 2. Open `http://localhost:8642` — setup wizard starts automatically.
-3. Login via broker (Google/Microsoft) or configure own OIDC. Without `ADMIN_USERS`, the first broker login asks for a setup token; it is in the container log (`docker compose logs mcpgate | grep "setup token"`).
+3. Login via broker (Google/Microsoft) or configure own OIDC. Without `ADMIN_USERS`, the first broker login asks for a setup token; the gateway writes it once to the container log at the first start (`docker compose logs mcpgate | grep "setup token"`). With an own Google or OIDC client there is no setup token: set `ADMIN_USERS` (exact address of the first admin) and `COMPANY_DOMAINS` (the company domain), and add the redirect URI `<BASE_URL>/auth/callback`. Otherwise the gateway admits nobody.
 4. Wizard: branding, team, services.
 5. Connect the first service the user cares about most. Built-in services start hidden: an admin switches the service on under Admin → Services.
 6. Verify health and detect obvious config errors.
