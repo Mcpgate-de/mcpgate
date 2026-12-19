@@ -1,0 +1,36 @@
+# mcpgate — blue/green updates without downtime (optional)
+#
+# Two gateway containers share the gateway-data volume and Redis:
+#   blue  = service "mcpgate"        on 127.0.0.1:${MCPGATE_BLUE_PORT:-8642}
+#   green = service "mcpgate-green"  on 127.0.0.1:${MCPGATE_GREEN_PORT:-8643}
+# Your reverse proxy sends the traffic to one of them. bluegreen/update.sh
+# starts the idle colour on the new image, waits until it is healthy on the
+# new version, switches the proxy and then stops the old colour.
+#
+# Use it together with the main file, from the install directory:
+#   docker compose -f docker-compose.yaml -f bluegreen/docker-compose.bluegreen.yaml up -d mcpgate redis
+# Or put this line into .env once, then plain "docker compose" uses both files:
+#   COMPOSE_FILE=docker-compose.yaml:bluegreen/docker-compose.bluegreen.yaml
+#
+# update.sh writes the two image lines below (marked "# bluegreen:<colour>").
+# Do not edit them by hand while a colour runs on them. Requires Docker
+# Compose 2.24 or later (for "!override"). See OPERATIONS.md, "Updates
+# without downtime (blue/green)".
+
+services:
+  mcpgate:
+    image: docker.io/mcpgate/mcpgate:latest # bluegreen:blue
+    ports: !override
+      - "127.0.0.1:${MCPGATE_BLUE_PORT:-8642}:3001"
+
+  mcpgate-green:
+    image: docker.io/mcpgate/mcpgate:latest # bluegreen:green
+    extends:
+      # Relative to the install directory (the directory of the first -f file).
+      file: docker-compose.yaml
+      service: mcpgate
+    ports: !override
+      - "127.0.0.1:${MCPGATE_GREEN_PORT:-8643}:3001"
+    depends_on:
+      redis:
+        condition: service_healthy

@@ -13,3 +13,9 @@ AGENTS.md
 # Python
 __pycache__/
 .pytest_cache/
+
+# Blue/green: local settings and state
+bluegreen/state/
+bluegreen/update.env
+bluegreen/active.caddy
+bluegreen/Caddyfile

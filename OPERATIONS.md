@@ -256,12 +256,74 @@ docker run --rm --volumes-from "$(docker compose ps -q redis)" -v "$PWD":/backup
 
 ## Updates
 
+### Simple update
+
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-Check `/health` for the running version. If you mount your own config files, compare them with the files of the new image: an old copy still loads, but it lacks the hooks and rules that the new version adds.
+Docker stops the old container before it starts the new one, so the gateway does not answer for some seconds. Check `/health` for the running version. If you mount your own config files, compare them with the files of the new image: an old copy still loads, but it lacks the hooks and rules that the new version adds.
+
+### Verify the signature
+
+Each release is signed with [cosign](https://docs.sigstore.dev/cosign/). To check an image before you run it, install cosign 3 (2.6.5 also works) and run:
+
+```bash
+cosign verify --key https://mcpgate.de/cosign.pub mcpgate/mcpgate:<tag>
+```
+
+cosign exits with 0 when the signature is valid. `bluegreen/update.sh` does this check before each update.
+
+### Updates without downtime (blue/green)
+
+This setup is optional. Two gateway containers share the `gateway-data` volume and Redis: blue (service `mcpgate`, port 8642) and green (service `mcpgate-green`, port 8643). Your reverse proxy sends the traffic to one of them. For each update, `bluegreen/update.sh`:
+
+1. gets the newest release of the channel and checks its signature,
+2. starts the idle colour on the new image,
+3. waits until the idle colour answers `healthy` with the new version on its port (it asks every 4 seconds, because `/health` limits fast polling),
+4. switches the proxy to the idle colour and reloads the proxy,
+5. stops the old colour after 30 seconds, so that open requests can end.
+
+If the new colour does not get healthy, the script stops it and the old colour stays active. Both colours run on the same host, because they share the volume.
+
+Files in [`bluegreen/`](bluegreen/):
+
+| File | Purpose |
+|------|---------|
+| `docker-compose.bluegreen.yaml` | The green service and one pinned image for each colour |
+| `Caddyfile.example` | Caddy with `import active.caddy`, the Compose snippet for Caddy, and a note for nginx |
+| `update.sh` | The update (channels `stable` and `edge`), `rollback` and `status` |
+| `update.env.example` | The settings of `update.sh` |
+| `systemd/` | A service and a timer, and a crontab line for hosts without systemd |
+
+Set it up in the install directory:
+
+1. Copy the `bluegreen/` directory of this repository into the install directory, next to `docker-compose.yaml`.
+2. Add this line to `.env`. Then plain `docker compose` uses both files:
+   ```bash
+   COMPOSE_FILE=docker-compose.yaml:bluegreen/docker-compose.bluegreen.yaml
+   ```
+3. Copy `bluegreen/Caddyfile.example` to `bluegreen/Caddyfile`, set your host name, and start Caddy with the snippet in that file. With nginx, follow the note at the end of the file.
+4. Copy `bluegreen/update.env.example` to `bluegreen/update.env`. Set `MCPGATE_BG_RELOAD` to the command that reloads your proxy.
+5. Run `bluegreen/update.sh` once by hand. The first run writes `bluegreen/active.caddy` for blue. If blue already runs the newest release, the script only pins its image.
+6. Install the timer: copy the two files in `bluegreen/systemd/` to `/etc/systemd/system/`, change the path, and run `systemctl daemon-reload && systemctl enable --now mcpgate-update.timer`.
+
+Channels:
+
+- **stable** (default): `docker.io/mcpgate/mcpgate:latest`. The script resolves the tag to a digest, verifies it with `cosign verify --key https://mcpgate.de/cosign.pub`, and pins the digest. A daily timer is enough.
+- **edge**: needs a license. Put the CI key (Admin > Subscription > Updates and access > Set up CI access) into `bluegreen/state/ci_key` with mode 600, and set `MCPGATE_CHANNEL=edge`. The script asks the license service for the newest edge release and for a read-only registry login. The login goes to `docker login --password-stdin` in a Docker config of its own, which the script deletes at the end. Nothing is printed. A timer every 5 minutes is the usual choice.
+
+The script writes `bluegreen/state/state` (the active colour and the last result). With `MCPGATE_BG_METRIC_FILE`, it also writes a file for the node-exporter textfile collector: `mcpgate_bluegreen_last_result` is 0 for ok, 1 for failed and 2 for a new colour that did not get healthy.
+
+With two colours, a command for the gateway container names the active service: `mcpgate` for blue, `mcpgate-green` for green. `bluegreen/update.sh status` shows which one is active.
+
+### Rollback
+
+- **Simple update:** set the old tag in `docker-compose.yaml` (`image: mcpgate/mcpgate:<old tag>`) and run `docker compose up -d`.
+- **Blue/green:** the old colour keeps its image. Run `bluegreen/update.sh rollback`: it starts the old colour, waits until it is healthy, and switches back. The timer then skips the release that you left until a newer one comes out. To take it again, run `bluegreen/update.sh --force`.
+
+A newer release can change stored data. A rollback to an older release then can fail. Make a [backup](#backup) before an update.
 
 ## Troubleshooting
 

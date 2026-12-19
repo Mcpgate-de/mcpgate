@@ -1,0 +1,5 @@
+# Without systemd: a line for the crontab of root (crontab -e).
+# Stable, once a day at 04:00:
+0 4 * * * /usr/bin/flock -n /run/mcpgate-update.lock /opt/mcpgate/bluegreen/update.sh >> /var/log/mcpgate-update.log 2>&1
+# Edge, every 5 minutes:
+# */5 * * * * /usr/bin/flock -n /run/mcpgate-update.lock /opt/mcpgate/bluegreen/update.sh >> /var/log/mcpgate-update.log 2>&1

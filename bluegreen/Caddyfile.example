@@ -1,0 +1,54 @@
+# Caddy for blue/green updates. Copy to bluegreen/Caddyfile and change the
+# host name. update.sh writes bluegreen/active.caddy with one line,
+#   reverse_proxy 127.0.0.1:8642   (blue)  or  127.0.0.1:8643   (green),
+# and then reloads Caddy. A reload keeps the open connections.
+
+gateway.example.com {
+	encode zstd gzip
+	import active.caddy
+}
+
+# Caddy in Docker: add this service to a compose file of your own, for
+# example bluegreen/docker-compose.caddy.yaml. "network_mode: host" lets
+# Caddy reach the ports on 127.0.0.1. update.sh writes active.caddy in
+# place, so a mount of the single file sees each change.
+#
+#   services:
+#     caddy:
+#       image: caddy:2-alpine
+#       network_mode: host
+#       restart: unless-stopped
+#       volumes:
+#         - ./Caddyfile:/etc/caddy/Caddyfile:ro
+#         - ./active.caddy:/etc/caddy/active.caddy:ro
+#         - caddy-data:/data
+#         - caddy-config:/config
+#   volumes:
+#     caddy-data:
+#     caddy-config:
+#
+# Then, in bluegreen/update.env:
+#   MCPGATE_BG_RELOAD=docker compose -f /path/to/bluegreen/docker-compose.caddy.yaml exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+# Caddy from a package: MCPGATE_BG_RELOAD=systemctl reload caddy
+#
+# nginx: define two upstreams and include the switch file in the location.
+# Set MCPGATE_BG_PROXY=nginx, MCPGATE_BG_PROXY_FILE=/etc/nginx/mcpgate-active.conf
+# and MCPGATE_BG_RELOAD=nginx -s reload (or: systemctl reload nginx).
+# update.sh then writes "proxy_pass http://mcpgate_blue;" or "..._green;".
+#
+#   upstream mcpgate_blue  { server 127.0.0.1:8642; }
+#   upstream mcpgate_green { server 127.0.0.1:8643; }
+#   server {
+#     listen 443 ssl;
+#     server_name gateway.example.com;
+#     # ssl_certificate ...;
+#     location / {
+#       include /etc/nginx/mcpgate-active.conf;
+#       proxy_http_version 1.1;
+#       proxy_set_header Host $host;
+#       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#       proxy_set_header X-Forwarded-Proto $scheme;
+#       proxy_buffering off;   # streamed MCP answers
+#       proxy_read_timeout 300s;
+#     }
+#   }
