@@ -29,13 +29,27 @@ open http://localhost:8642
 
 No `.env` file is needed. The setup wizard walks you through login, branding, team, and connecting services. Secrets are auto-generated on first start.
 
-The port is open only on this machine (`127.0.0.1:8642`). For other users, put a reverse proxy with TLS in front of it and set `BASE_URL` in `.env` (see [self-hosting](https://mcpgate.de/docs/self-hosting/)).
+The port is open only on this machine (`127.0.0.1:8642`). For other users, put a reverse proxy with TLS in front of it and set `BASE_URL` in `.env` (see [self-hosting](https://mcpgate.de/docs/self-hosting/)). Open the ports 80 and 443 of the server for the proxy. It needs them to get the TLS certificate and to serve HTTPS.
 
-On a new instance without `ADMIN_USERS`, the first Google/Microsoft sign-in asks for a setup token, so that only the operator can become the first admin. The gateway prints it to the container log:
+After each change in `.env`, run `docker compose up -d`. `docker compose restart` does not read `.env` again.
+
+### The first sign-in
+
+**With your own Google OAuth client** (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`):
+
+1. In the Google Cloud console, add the authorized redirect URI `<BASE_URL>/auth/callback`.
+2. Write the address of the first admin in `ADMIN_USERS`. Use the exact address of the account that you select at the Google sign-in.
+3. To admit your colleagues, write your company domain in `COMPANY_DOMAINS`, for example `COMPANY_DOMAINS=example.com`. A public mail domain, such as gmail.com, is not possible there. An admin invites such an address under `/admin/team`.
+
+Without `ADMIN_USERS` and `COMPANY_DOMAINS`, the gateway admits nobody. With your own sign-in client (Google or OIDC), the gateway uses no setup token.
+
+**With the mcpgate login broker** (no own sign-in client): on a new instance without `ADMIN_USERS`, the first Google/Microsoft sign-in asks for a setup token, so that only the operator can become the first admin. At the first start, the gateway writes the token once to the container log:
 
 ```bash
 docker compose logs mcpgate | grep "setup token"
 ```
+
+If the line is not in the log (for example, after Docker created the container again), write your address in `ADMIN_USERS` and run `docker compose up -d`. Then the sign-in does not ask for a token.
 
 > **New here?** Clone the repo to get the pre-configured `docker-compose.yaml`:
 > ```bash
