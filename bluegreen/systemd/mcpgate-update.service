@@ -1,0 +1,10 @@
+# Copy to /etc/systemd/system/ and change the path to your install directory.
+[Unit]
+Description=Update mcpgate to the newest signed release (blue/green)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/mcpgate-update.lock /opt/mcpgate/bluegreen/update.sh
+TimeoutStartSec=900

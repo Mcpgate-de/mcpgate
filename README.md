@@ -327,6 +327,8 @@ docker compose pull
 docker compose up -d
 ```
 
+For updates without downtime, see [Updates without downtime (blue/green)](OPERATIONS.md#updates-without-downtime-bluegreen).
+
 ## Configuration Reference
 
 For advanced configuration, create a `.env` file from the template:
