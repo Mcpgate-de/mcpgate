@@ -20,7 +20,11 @@ services:
         required: false
     environment:
       - BASE_URL=${BASE_URL:-http://localhost:8642}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-mcpgate-default-pw}@redis:6379/0
+      - REDIS_URL=redis://redis:6379/0
+      # A REDIS_PASSWORD from .env wins. Without one, the gateway reads the
+      # password that Redis generated on its first start.
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_PASSWORD_FILE=/run/redis-secret/password
     depends_on:
       redis:
         condition: service_healthy
@@ -34,6 +38,8 @@ services:
     volumes:
       # Persistent data — auto-generated secrets, wizard config, extensions
       - gateway-data:/app/data
+      # The Redis password (see the redis service)
+      - redis-secret:/run/redis-secret:ro
       # YAML-only connectors, no build (see MODULES.md): remove the "#"
       # - ./modules/custom:/app/modules/custom:ro
 
@@ -46,18 +52,62 @@ services:
   #     tokens and sessions survive and users do not have to sign in again.
   redis:
     image: redis:8-alpine
-    command: >-
-      redis-server
-      --requirepass ${REDIS_PASSWORD:-mcpgate-default-pw}
-      --maxmemory 512mb
-      --maxmemory-policy noeviction
-      --save 60 1
-      --appendonly yes
-      --appendfsync everysec
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    # The password: REDIS_PASSWORD from .env if set, else the one in the
+    # redis-secret volume, else a new random one. The volume keeps it for the
+    # gateway. Redis reads it from stdin, not from its command line.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        f=/run/redis-secret/password
+        case "$$REDIS_PASSWORD" in
+          *"
+        "*) echo "redis: REDIS_PASSWORD has a line break" >&2; exit 1 ;;
+        esac
+        umask 077
+        rm -f "$$f".tmp.*
+        t="$$(mktemp "$$f.tmp.XXXXXX")"
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          printf '%s' "$$REDIS_PASSWORD" > "$$t"
+        elif [ ! -s "$$f" ]; then
+          od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n' > "$$t"
+          grep -qx '[0-9a-f]\{64\}' "$$t" || { rm -f "$$t"; echo "redis: no password generated" >&2; exit 1; }
+        fi
+        if [ -s "$$t" ]; then
+          chmod 444 "$$t"
+          mv "$$t" "$$f"
+        fi
+        rm -f "$$t"
+        if [ -n "$$REDIS_PASSWORD" ]; then pw="$$REDIS_PASSWORD"; else pw="$$(cat "$$f")"; fi
+        case "$$pw" in
+          "" | *"
+        "*) echo "redis: the password file is empty or has a line break" >&2; exit 1 ;;
+        esac
+        esc="$$(printf '%s' "$$pw" | sed 's/[\\"]/\\&/g')"
+        exec docker-entrypoint.sh redis-server - "$$@" <<EOF
+        requirepass "$$esc"
+        EOF
+      - redis
+    command:
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - noeviction
+      - --save
+      - "60"
+      - "1"
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
     volumes:
       - redis-data:/data
+      - redis-secret:/run/redis-secret
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-mcpgate-default-pw}", "ping"]
+      # Healthy only with the password, and never without one.
+      test: ["CMD-SHELL", "p=\"$$(cat /run/redis-secret/password)\" && [ -n \"$$p\" ] && REDISCLI_AUTH=\"$$p\" redis-cli ping | grep -qx PONG && env -u REDISCLI_AUTH redis-cli ping 2>&1 | grep -q ^NOAUTH"]
       interval: 5s
       retries: 3
     restart: unless-stopped
@@ -65,3 +115,4 @@ services:
 volumes:
   gateway-data:
   redis-data:
+  redis-secret:

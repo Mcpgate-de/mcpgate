@@ -51,6 +51,47 @@ docker compose logs mcpgate | grep "setup token"
 
 If the line is not in the log (for example, after Docker created the container again), write your address in `ADMIN_USERS` and run `docker compose up -d`. Then the sign-in does not ask for a token.
 
+### The setup wizard on a server without a browser
+
+The port of the gateway is open on the server only (`127.0.0.1:8642`). To open the setup wizard from your computer, make an SSH tunnel to the server:
+
+```bash
+ssh -N -L 8642:127.0.0.1:8642 admin@gateway.example.com
+```
+
+Replace `admin@gateway.example.com` with your login and your server. The command shows nothing and keeps the tunnel open until you stop it with Ctrl+C. While it runs, open `http://localhost:8642` in the browser on your computer. The tunnel does not open a port on the server.
+
+### Give secrets to the gateway
+
+A client ID, a client secret or an API key gets into the gateway in one of two ways:
+
+- **In the setup wizard.** Open the wizard through the SSH tunnel (see above) or through your HTTPS address. Each service card names the values that it needs. The gateway writes them to `gateway.env` in the `gateway-data` volume.
+- **In `.env` on the server.** Connect to the server with SSH. Write the values into the `.env` file next to `docker-compose.yaml`, for example `GOOGLE_CLIENT_ID=...` and `GOOGLE_CLIENT_SECRET=...`. Then run `docker compose up -d`. A value in `.env` wins over a value from the wizard.
+
+Do not paste a secret into a chat with an AI client. The chat sends it to the AI provider.
+
+### Create the Google OAuth app
+
+Google sign-in with your own client and the Google services (Gmail, Calendar, Drive and more) use one OAuth app in your Google Cloud project. Create it in the [Google Cloud console](https://console.cloud.google.com/). The console calls this area **Google Auth Platform** (before: OAuth consent screen).
+
+1. Select a project, or create one.
+2. Under **APIs & Services → Library**, enable the APIs that you want to use, for example the Gmail API, the Google Calendar API and the Google Drive API. `config/setup_catalog.yaml` lists them.
+3. Open **Google Auth Platform**. Under **Branding**, enter the app name and a support email address.
+4. Under **Audience**, select the user type:
+   - **Internal**: only the accounts of your Google Workspace (or Cloud Identity) organization can use the app. This type is available only for a project in such an organization.
+   - **External**: any Google account can use the app. Select it if a guest or a private Gmail account must connect.
+5. If you selected **External**: keep the publishing status **Testing**. Under **Audience → Test users**, add each account that uses the gateway (100 at most).
+6. Under **Clients**, click **Create client**. Select the application type **Web application**. Under **Authorized redirect URIs**, add `<BASE_URL>/auth/callback`, for example `https://gateway.example.com/auth/callback`. The sign-in and every Google service use this one URI. Click **Create**.
+7. Copy the client ID and the client secret at once. The console shows the full secret one time only. Give them to the gateway as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (see [Give secrets to the gateway](#give-secrets-to-the-gateway)).
+
+**Gmail and the 7-day limit.** Google classes most Gmail scopes as restricted, for example `gmail.readonly`, `gmail.modify` and `gmail.compose`. This has these effects:
+
+- **External, status Testing:** Google ends the access of a test user 7 days after the consent, the refresh token included. This applies to every scope other than name, email address and profile, not only to Gmail. After 7 days, the user connects the Google service again.
+- **External, status In production:** an app that asks for a restricted scope needs the verification by Google, if no exception of Google applies. An app that gets restricted data through a server, as the gateway does, also needs a security assessment (CASA), and again at least every 12 months.
+- **Internal:** the app needs no verification for restricted scopes, because only your organization uses it. An admin of the organization can have to approve the app.
+
+Our recommendation: if all users are in one Google Workspace organization, use **Internal**. For an install that only your own account uses, Google also offers the Personal mode for a new app (see the link below). For a small team with guests or private accounts, use **External** with the status **Testing** and test users, and connect again every 7 days. Google documents this in [Manage app audience](https://support.google.com/cloud/answer/15549945) and in [Restricted scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
+
 > **New here?** Clone the repo to get the pre-configured `docker-compose.yaml`:
 > ```bash
 > git clone https://gitlab.com/mcpgate/mcpgate.git && cd mcpgate
@@ -323,9 +364,10 @@ docker compose -f docker-compose.yaml -f docker-compose.modules.yaml up -d --bui
 ## Updates
 
 ```bash
-docker compose pull
-docker compose up -d
+git pull && docker compose pull && docker compose up -d
 ```
+
+`git pull` gets the current `docker-compose.yaml`. If you changed the file, `git pull` stops: merge your change first. If your file still has the fixed Redis password, the update gives Redis a generated password one time. The Redis data stays.
 
 For updates without downtime, see [Updates without downtime (blue/green)](OPERATIONS.md#updates-without-downtime-bluegreen).
 

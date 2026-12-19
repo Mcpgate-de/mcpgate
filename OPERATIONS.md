@@ -247,9 +247,8 @@ docker run --rm --volumes-from "$(docker compose ps -q mcpgate)" -v "$PWD":/back
 # Backup .env and mounted config files, if you use them
 tar czf config-backup-$(date +%Y%m%d).tar.gz .env config/
 
-# Backup Redis (RDB snapshot and AOF files; Redis requires the password).
-# If .env sets REDIS_PASSWORD, set the same value in this shell first: the shell does not read .env.
-docker compose exec redis redis-cli -a "${REDIS_PASSWORD:-mcpgate-default-pw}" BGSAVE
+# Backup Redis (RDB snapshot and AOF files). The password is in the redis-secret volume.
+docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/redis-secret/password)" redis-cli BGSAVE'
 docker run --rm --volumes-from "$(docker compose ps -q redis)" -v "$PWD":/backup alpine \
   tar czf /backup/redis-data-$(date +%Y%m%d).tar.gz -C /data .
 ```
