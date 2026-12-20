@@ -367,7 +367,7 @@ docker compose -f docker-compose.yaml -f docker-compose.modules.yaml up -d --bui
 git pull && docker compose pull && docker compose up -d
 ```
 
-`git pull` gets the current `docker-compose.yaml`. If you changed the file, `git pull` stops: merge your change first. If your file still has the fixed Redis password, the update gives Redis a generated password one time. The Redis data stays.
+If you cloned this repository, `git pull` gets the current `docker-compose.yaml`. If you changed the file, `git pull` stops: merge your change first. If your file still has the fixed Redis password, the update gives Redis a generated password one time. The Redis data stays.
 
 For updates without downtime, see [Updates without downtime (blue/green)](OPERATIONS.md#updates-without-downtime-bluegreen).
 

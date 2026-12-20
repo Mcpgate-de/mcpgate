@@ -317,10 +317,19 @@ The script writes `bluegreen/state/state` (the active colour and the last result
 
 With two colours, a command for the gateway container names the active service: `mcpgate` for blue, `mcpgate-green` for green. `bluegreen/update.sh status` shows which one is active.
 
+An install with the fixed Redis password (a `docker-compose.yaml` without `REDIS_PASSWORD_FILE`): `update.sh` starts only the idle colour and does not start Redis again. Change the file one time with a short stop:
+
+1. Run `bluegreen/update.sh` with the old `docker-compose.yaml`. The active colour then runs v2.0.4873 or later.
+2. Get the current `docker-compose.yaml` (see the README, Updates).
+3. Run `docker compose up -d redis <active service>`. The gateway does not answer for some seconds.
+4. If `bluegreen/update.sh status` shows a `skip_image`, run `bluegreen/update.sh --force`.
+
 ### Rollback
 
 - **Simple update:** set the old tag in `docker-compose.yaml` (`image: mcpgate/mcpgate:<old tag>`) and run `docker compose up -d`.
 - **Blue/green:** the old colour keeps its image. Run `bluegreen/update.sh rollback`: it starts the old colour, waits until it is healthy, and switches back. The timer then skips the release that you left until a newer one comes out. To take it again, run `bluegreen/update.sh --force`.
+
+An image older than v2.0.4873 does not read the generated Redis password and runs without Redis. Before a rollback to such an image, set `REDIS_PASSWORD` in `.env` to the current password. `docker compose exec -T redis cat /run/redis-secret/password` shows it.
 
 A newer release can change stored data. A rollback to an older release then can fail. Make a [backup](#backup) before an update.
 
