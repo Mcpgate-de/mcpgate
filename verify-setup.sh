@@ -150,6 +150,9 @@ fi
 
 if [[ -f "$COMPOSE_FILE" ]]; then
   pass "docker-compose.yaml exists"
+  if ! grep -q "REDIS_PASSWORD_FILE" "$COMPOSE_FILE"; then
+    warn "docker-compose.yaml gives Redis a fixed public password; get the current file (see README, Updates)"
+  fi
 else
   fail "docker-compose.yaml is missing"
 fi
@@ -170,7 +173,7 @@ if [[ -f "$ENV_FILE" ]]; then
   if has_nonempty_env "REDIS_PASSWORD"; then
     pass "REDIS_PASSWORD is set"
   else
-    warn "REDIS_PASSWORD is not set (docker-compose.yaml uses its public default; set your own for production)"
+    pass "REDIS_PASSWORD is not set (Redis uses the password that it generated at its first start)"
   fi
 else
   warn "Skipping .env checks because .env does not exist (zero-config start)"

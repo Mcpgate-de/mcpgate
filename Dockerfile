@@ -8,7 +8,7 @@
 #
 # Renovate (renovate.json) bumps both image references.
 
-ARG MCPGATE_IMAGE=mcpgate/mcpgate:v2.0.4780@sha256:eb02175038afec8e15632ad1173c80c7ce86269f432b806a909cc50be99c42b3
+ARG MCPGATE_IMAGE=mcpgate/mcpgate:v2.0.4873@sha256:a4f63472d12d73b4327fa30730fbe3371bad6035d231711f1be45fb064fd8012
 # The Python base of the gateway image. Keep the same Python minor version.
 ARG PYTHON_IMAGE=python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 
